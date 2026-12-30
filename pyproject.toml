@@ -1,0 +1,34 @@
+[project]
+name = "django-supervisord-takeover"
+version = "0.1.0"
+description = "Manage Supervisor processes and hand over foreground work using Django process records"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["django>=5.2","psutil>=6","supervisor>=4.2.5,<5"]
+
+[project.urls]
+Source = "https://github.com/ArchiveBox/django-supervisord-takeover"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-django", "ruff", "django-machine-process", "psycopg[binary]>=3.2"]
+
+[tool.uv.sources]
+django-machine-process = { git = "https://github.com/ArchiveBox/django-machine-process.git", rev = "f2cb003bdd15def7e0239cf9fce2a843fb3319f2" }
+
+[build-system]
+requires = ["uv_build>=0.11.11,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.ruff]
+line-length = 140
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "settings"
+pythonpath = ["tests"]
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I"]

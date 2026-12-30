@@ -1,0 +1,60 @@
+name: Run Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ["3.12", "3.14"]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: django_supervisord_takeover_test
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8
+        with:
+          python-version: ${{ matrix.python }}
+      - run: |
+          uv sync --locked --no-install-project
+          uv run --no-sync ruff check
+          uv run --no-sync ruff format --check
+          uv build
+      - name: SQLite
+        run: uv run --no-sync --with dist/*.whl python -I -m pytest -xq
+      - name: PostgreSQL
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: django_supervisord_takeover_test
+        run: uv run --no-sync --with dist/*.whl python -I -m pytest -xq
+      - name: Capture Django shell in xterm
+        if: matrix.python == '3.14'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xterm xauth xdotool fonts-dejavu-core imagemagick
+          mkdir screenshots
+          uv run --no-sync --with dist/*.whl xvfb-run -a bin/screenshots.sh screenshots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.python == '3.14'
+        with:
+          name: screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
