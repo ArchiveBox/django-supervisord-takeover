@@ -1,0 +1,69 @@
+django_supervisord_takeover/supervisord_util.py
+  s_d71044dcd6ecd6::t_a60b93c8b0fd18 120,136,274,397,463-498,953,1049
+  s_4d5480e7cb9b7a::t_14ecbfd8b166ad 15-117,134,149-271,380,410-411,535,976-1026
+  s_4d5480e7cb9b7a::t_6e86f4ece4a778 1-14,118-119,121-133,135,137-148,272-273,275-379,381-396,398-409,412-462,499-534,536-952,954-975,1027-1048,1050-1073
+django_supervisord_takeover/takeover_util.py
+  s_d71044dcd6ecd6::t_a60b93c8b0fd18 29,36,48,80,123,139
+  s_4d5480e7cb9b7a::t_783256c65fc13e 1-26,30-35,37-47,49-79,81-122,124-135,140-229
+  s_d71044dcd6ecd6::t_573964d6a240b0 27-28,136-138
+django_supervisord_takeover/workers.py
+  s_4d5480e7cb9b7a::t_f23dd7e8d6b9d5 1-11,13-36,38-250
+  s_4d5480e7cb9b7a::t_791bf78595ab34 12,37
+django_supervisord_takeover/shutdown_util.py
+  s_d71044dcd6ecd6::t_a60b93c8b0fd18 46-243
+  s_d71044dcd6ecd6::t_9c57f6876cc8a7 1-45,244-265
+tests/test_supervisord.py
+  s_4d5480e7cb9b7a::t_783256c65fc13e 161
+  s_4d5480e7cb9b7a::t_cd7677492432cd 1-160,162-170
+tests/test_takeover_util.py
+  s_4d5480e7cb9b7a::t_77c0ac63f41fcf 1-88
+bin/screenshots.sh
+  s_4d5480e7cb9b7a::t_90247b67e08406 9-70
+  s_4d5480e7cb9b7a::t_f63f0e00bdbc61 1-8,71-79
+.github/workflows/tests.yml
+  s_4d5480e7cb9b7a::t_e015da71914426 1-60
+.gitignore
+  s_4d5480e7cb9b7a::t_12eda3a8bd5a71 1-7
+LICENSE
+  s_4d5480e7cb9b7a::t_d899d54f3fda5f 1-21
+django_supervisord_takeover/supervisord.py
+  s_4d5480e7cb9b7a::t_cb80693fa99cb1 1-77
+django_supervisord_takeover/supervisord_parent_watchdog.py
+  s_4d5480e7cb9b7a::t_68e63c345d55cc 1-67
+pyproject.toml
+  s_4d5480e7cb9b7a::t_f6bbfb8900bbb1 1-34
+tests/conftest.py
+  s_4d5480e7cb9b7a::t_6d30ec08d2f321 1-12
+tests/jobs/models.py
+  s_4d5480e7cb9b7a::t_cbce27ad110bca 1-21
+tests/settings.py
+  s_4d5480e7cb9b7a::t_47262722306de8 1-11
+tests/test_shutdown_util.py
+  s_4d5480e7cb9b7a::t_a77218099dc15a 1-190
+uv.lock
+  s_4d5480e7cb9b7a::t_0ae0f4f409684f 1-579
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8fae262cc1267a1a3437035a6dec8f51f0009d6f",
+  "prompts": {},
+  "sessions": {
+    "s_4d5480e7cb9b7a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5b7-d087-7771-acaf-9a46e7b66d73",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_d71044dcd6ecd6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c914-4860-70e0-94b0-24e00c70df5f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
