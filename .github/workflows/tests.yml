@@ -32,6 +32,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: |
+          # Keep installs reproducible locally and test the latest sibling in CI.
+          uv lock --check
+          uv lock --upgrade-package django-machine-process
           uv sync --locked --no-install-project
           uv run --no-sync ruff check
           uv run --no-sync ruff format --check

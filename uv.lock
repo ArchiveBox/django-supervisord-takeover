@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -70,14 +70,26 @@ wheels = [
 ]
 
 [[package]]
+name = "django-abx-search"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/20/ed/afb976c28e23c9f42526de4acfdea9ae700dd08559641911505180de5476/django_abx_search-0.1.0.tar.gz", hash = "sha256:cefe763ef030b4121be53289f720b35fd32d47acce4f249f385014c3530d7e9b", size = 88883, upload-time = "2026-12-31T12:56:29.31Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/86/5e/d8732621958542c0aa92f648c9f721ff871decc628c6b86ad16f467b6f35/django_abx_search-0.1.0-py3-none-any.whl", hash = "sha256:67ac7bcd31863dffbfe0e595da9904e7824acb7015193607f2413adff116e7df", size = 109194, upload-time = "2026-12-31T12:56:28.368Z" },
+]
+
+[[package]]
 name = "django-machine-process"
 version = "0.1.0"
-source = { git = "https://github.com/ArchiveBox/django-machine-process.git?rev=f2cb003bdd15def7e0239cf9fce2a843fb3319f2#f2cb003bdd15def7e0239cf9fce2a843fb3319f2" }
+source = { git = "https://github.com/ArchiveBox/django-machine-process.git?branch=main#b36962b97b835adeadb97ea2405b5faaaa023374" }
 dependencies = [
     { name = "abxpkg" },
     { name = "django" },
+    { name = "django-abx-search" },
     { name = "django-object-actions" },
-    { name = "django-queryset-pagination" },
     { name = "psutil" },
     { name = "py-machineid" },
     { name = "rich" },
@@ -93,18 +105,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a4/24/7403c7e277a90f1c8fe7414126c30edf5981385d5fbfa570a5a6673dfec9/django_object_actions-6.0.1.tar.gz", hash = "sha256:dbbb86da252a890c182bf822be1bb58ec56b164a66d99c2e4ec48bdaa43757af", size = 18720, upload-time = "2026-12-24T06:50:07.056Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/65/19016a81fa57edbd051b7b1b5bcbd2f6d73664fd22f631663458f2c122a2/django_object_actions-6.0.1-py3-none-any.whl", hash = "sha256:878d6df0be393b371bf78484d3356b1835e9f669a71d03d0a1b6861921d4df9e", size = 16693, upload-time = "2026-12-24T06:50:05.277Z" },
-]
-
-[[package]]
-name = "django-queryset-pagination"
-version = "0.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "django" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/9b/90/c6f46e298642d1c57185318a78d21853473fee6b268efbc2242ae80e640b/django_queryset_pagination-0.1.0.tar.gz", hash = "sha256:f3666665ad3952fb4b2ac692e3626ba43dcfad6fa08944fa0f4c2c33604617ba", size = 18566, upload-time = "2026-12-30T10:40:09.53Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/a5/77706be7dbb293d33061c343831f0e7d9b162a102afa892bd4dbe763a619/django_queryset_pagination-0.1.0-py3-none-any.whl", hash = "sha256:989b5112eaf9c7836a9213c2d217de329ad72a5feaeec3627ea1c7366492876f", size = 23348, upload-time = "2026-12-30T10:40:08.433Z" },
 ]
 
 [[package]]
@@ -135,7 +135,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "django-machine-process", git = "https://github.com/ArchiveBox/django-machine-process.git?rev=f2cb003bdd15def7e0239cf9fce2a843fb3319f2" },
+    { name = "django-machine-process", git = "https://github.com/ArchiveBox/django-machine-process.git?branch=main" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-django" },

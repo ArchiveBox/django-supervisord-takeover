@@ -15,7 +15,7 @@ Source = "https://github.com/ArchiveBox/django-supervisord-takeover"
 dev = ["pytest>=8", "pytest-django", "ruff", "django-machine-process", "psycopg[binary]>=3.2"]
 
 [tool.uv.sources]
-django-machine-process = { git = "https://github.com/ArchiveBox/django-machine-process.git", rev = "f2cb003bdd15def7e0239cf9fce2a843fb3319f2" }
+django-machine-process = { git = "https://github.com/ArchiveBox/django-machine-process.git", branch = "main" }
 
 [build-system]
 requires = ["uv_build>=0.11.11,<0.14.0"]
