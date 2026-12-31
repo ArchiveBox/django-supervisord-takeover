@@ -1,0 +1,25 @@
+README.md
+  s_4d5480e7cb9b7a::t_45df85674a456f 212-217
+django_supervisord_takeover/supervisord_util.py
+  s_4d5480e7cb9b7a::t_22c2a0f288b0a2 412,437,467,470,498,577-578
+django_supervisord_takeover/takeover_util.py
+  s_4d5480e7cb9b7a::t_bd54c95e918784 147-148
+tests/test_takeover_util.py
+  s_4d5480e7cb9b7a::t_03721348872477 84-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a743c2b25830f3bca4d4b2af179c29d77150df5d",
+  "prompts": {},
+  "sessions": {
+    "s_4d5480e7cb9b7a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5b7-d087-7771-acaf-9a46e7b66d73",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
