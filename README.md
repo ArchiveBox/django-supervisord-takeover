@@ -41,8 +41,12 @@
 
    root = Path.cwd()
    manager = Supervisord(
-       data_dir=root, runtime_dir=root / "run", logs_dir=root / "logs",
-       machine_model=Machine, process_model=Process, process_timeout=60,
+       data_dir=root,
+       runtime_dir=root / "run",
+       logs_dir=root / "logs",
+       machine_model=Machine,
+       process_model=Process,
+       process_timeout=60,
    )
    supervisor = manager.get_or_create_supervisord_process()
    command = [sys.executable, "-m", "http.server", "--bind", "127.0.0.1", "8000"]
