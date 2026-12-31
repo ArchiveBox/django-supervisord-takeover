@@ -209,7 +209,12 @@ Use one active runner per machine and data directory. The process model’s data
 ```python
 from django_supervisord_takeover.takeover_util import RunnerGate
 
-gate = RunnerGate(supervisord=manager, process_type=Process.TypeChoices.WORKER)
+gate = RunnerGate(
+    supervisord=manager,
+    process_type=Process.TypeChoices.WORKER,
+    active_worker_type="active",
+    waiting_worker_type="waiting",
+)
 if gate.enter_single_runner_gate(command):
     manager.start_worker(supervisor, worker)
 ```

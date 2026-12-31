@@ -144,8 +144,8 @@ class RunnerGate:
 
     supervisord: Supervisord
     process_type: str
-    active_worker_type: str = "worker_runner"
-    waiting_worker_type: str = "runner_waiting"
+    active_worker_type: str
+    waiting_worker_type: str
     graceful_timeout: float = 5.0
     on_overlap: Callable[[], None] | None = None
     foreign_machine_exists: Callable[[], bool] | None = None

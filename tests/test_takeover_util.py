@@ -81,7 +81,9 @@ def test_runtime_stack_owner_ignores_supervised_orphan_runner(manager):
 def test_single_runner_gate(manager):
     policy = Takeover(supervisord=manager, priorities=(Q(process_type=Process.TypeChoices.WORKER),))
     command = policy.current_command(Process.TypeChoices.CLI)
-    gate = RunnerGate(supervisord=manager, process_type=Process.TypeChoices.WORKER)
+    gate = RunnerGate(
+        supervisord=manager, process_type=Process.TypeChoices.WORKER, active_worker_type="active", waiting_worker_type="waiting"
+    )
     assert gate.enter_single_runner_gate(command)
     command.refresh_from_db()
     assert command.worker_type == gate.active_worker_type

@@ -409,6 +409,7 @@ class Supervisord:
     user: str | int = 0
     daemon_child: bool = False
     environment: dict[str, str] = field(default_factory=dict)
+    worker_log_base_dir_env: str | None = None
     stop_stale_service_processes: Callable | None = None
     _supervisord_proc: subprocess.Popen | None = field(default=None, init=False)
     _desired_supervisord_workers: dict[str, dict[str, Any]] = field(default_factory=dict, init=False)
@@ -433,7 +434,7 @@ class Supervisord:
                 worker_type="supervisord",
                 pwd=str(self.data_dir),
                 cmd=proc.args,
-                # A replacement container reuses the collection and can assign
+                # A replacement container reuses the database and can assign
                 # this same PID to an unrelated process seconds after startup.
                 env={Process.pid_namespace_key: Process.current_env()[Process.pid_namespace_key]},
                 pid=proc.pid,
@@ -463,10 +464,10 @@ class Supervisord:
         return None
 
     def _live_supervisord_processes_from_db(self):
-        # Return live supervisord parents recorded for this DATA_DIR.
+        # Return live supervisord parents recorded for this data directory.
         #
         # The socket/config files are generated runtime projection and can move when
-        # TMP_DIR changes or falls back. Process rows are the durable coordination
+        # the runtime directory changes. Process rows are the durable coordination
         # state, so takeover/shutdown must stop every live supervisord recorded for
         # this directory, not only the one reachable at the current socket path.
 
@@ -494,7 +495,7 @@ class Supervisord:
             return []
 
     def _stop_older_supervisord_processes(self, *, current_pid: int, current_started_at: float, timeout: float) -> None:
-        # Stop older supervisord parents for this DATA_DIR after a start race.
+        # Stop older supervisord parents for this data directory after a start race.
         #
         # Lazy daemon users may race to start a service. The durable Process table is the arbiter: after this parent is
         # recorded, kill only live supervisord rows that started before this one.
@@ -573,7 +574,8 @@ class Supervisord:
         (WORKERS_DIR / "initial_startup.conf").write_text("")  # hides error about "no files found to include" when supervisord starts
 
     def _worker_log_base_dir(self, daemon: dict[str, str]) -> Path:
-        data_dir = worker_environment_value(daemon, "DATA_DIR")
+        # A worker may use a different log directory from its supervisor.
+        data_dir = worker_environment_value(daemon, self.worker_log_base_dir_env) if self.worker_log_base_dir_env else None
         return Path(data_dir) if data_dir else self.data_dir
 
     def create_worker_config(self, daemon):
