@@ -6,6 +6,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import django
 import psutil
 import pytest
 from jobs.models import Machine, Process
@@ -15,7 +16,7 @@ from django_supervisord_takeover.workers import SupervisordWorkers
 
 
 @pytest.mark.django_db(transaction=True)
-def test_supervisord_worker(tmp_path):
+def test_supervisord_worker(tmp_path, capsys):
     # The macOS Unix socket path limit is shorter than pytest's temp paths.
     with tempfile.TemporaryDirectory(dir="/tmp") as runtime:
         manager = Supervisord(
@@ -86,6 +87,22 @@ def test_supervisord_worker(tmp_path):
             assert status.started and status.uptime
             assert status.config == source.config_file().read_text()
             assert status.recent_logs.endswith("\n")
+            # Running a foreground command must not restart a long-lived
+            # service or replay the previous command's terminal output.
+            log = manager.logs_dir / "version.log"
+            log.write_text("previous invocation\n")
+            version = {
+                "name": "version",
+                "command": shlex.join([sys.executable, "-m", "django", "--version"]),
+                "stdout_logfile": str(log.relative_to(tmp_path)),
+                "autostart": "false",
+                "autorestart": "false",
+            }
+            capsys.readouterr()
+            assert manager.run_worker(supervisor, version) == 0
+            assert capsys.readouterr().err == django.get_version() + "\n"
+            assert log.read_text() == f"previous invocation\n{django.get_version()}\n"
+            assert get_worker(supervisor, "http")["pid"] == child.pid
             assert stop_worker(supervisor, "http")
             assert get_worker(supervisor, "http") is None
             assert not child.is_running()
@@ -162,9 +179,9 @@ def test_server_port_probe_uses_address_family(host, family):
 
 
 def test_worker_environment_clears_stale_venv_for_global_executable():
-    from django_supervisord_takeover.supervisord_util import _worker_environment_value, worker_environment
+    from django_supervisord_takeover.supervisord_util import worker_environment, worker_environment_value
 
     executable = Path("/usr/bin/env")
     worker = {"environment": worker_environment([str(executable)])}
-    assert _worker_environment_value(worker, "VIRTUAL_ENV") == ""
-    assert _worker_environment_value(worker, "PATH").split(os.pathsep)[0] == str(executable.parent)
+    assert worker_environment_value(worker, "VIRTUAL_ENV") == ""
+    assert worker_environment_value(worker, "PATH").split(os.pathsep)[0] == str(executable.parent)

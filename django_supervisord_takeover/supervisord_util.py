@@ -10,13 +10,14 @@ import site
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
-from contextlib import ExitStack
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from textwrap import dedent
-from typing import Any, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 from xmlrpc.client import Error as XmlRpcError
 from xmlrpc.client import Fault, ServerProxy
 
@@ -26,6 +27,8 @@ from supervisor.xmlrpc import SupervisorTransport
 
 from .shutdown_util import (
     configured_stopwaitsecs,
+    foreground_shutdown_phase,
+    foreground_shutdown_signals,
     kill_remaining_processes,
     raise_if_shutdown_requested,
     wait_popen_and_kill_children,
@@ -147,7 +150,7 @@ def writable_log_path(path: Path) -> Path:
     return path
 
 
-def _worker_environment_value(daemon: dict[str, str], key: str) -> str | None:
+def worker_environment_value(daemon: dict[str, str], key: str) -> str | None:
     environment = daemon.get("environment")
     if not environment:
         return None
@@ -570,7 +573,7 @@ class Supervisord:
         (WORKERS_DIR / "initial_startup.conf").write_text("")  # hides error about "no files found to include" when supervisord starts
 
     def _worker_log_base_dir(self, daemon: dict[str, str]) -> Path:
-        data_dir = _worker_environment_value(daemon, "DATA_DIR")
+        data_dir = worker_environment_value(daemon, "DATA_DIR")
         return Path(data_dir) if data_dir else self.data_dir
 
     def create_worker_config(self, daemon):
@@ -1071,3 +1074,477 @@ class Supervisord:
         if isinstance(existing, dict) and existing.get("statename") in ("STARTING", "RUNNING"):
             return existing
         return self.sync_supervisord_workers(supervisor, [(daemon, lazy)], prune=False).get(daemon["name"])
+
+    def watch_owner(self, supervisord_process_id, *, interval: float = 1.0) -> None:
+        from django.db import connections
+
+        Process = self.process_model
+        interval = max(0.2, interval)
+
+        # This watchdog runs as a supervisord-managed helper outside the
+        # orchestrator/runner. Keep every DB read/write as short as possible and
+        # close Django's connection immediately so this process does not hold a
+        # SQLite handle across sleep or process termination and trigger
+        # "database is locked" failures in normal application use.
+        def mark_supervisord_exited() -> None:
+            try:
+                supervisord_process.mark_exited(exit_code=0)
+            finally:
+                connections.close_all()
+
+        while True:
+            try:
+                supervisord_process = Process.objects.select_related("parent").get(id=supervisord_process_id)
+            except Process.DoesNotExist:
+                return
+            finally:
+                connections.close_all()
+
+            if supervisord_process.status != Process.StatusChoices.RUNNING:
+                return
+
+            owner = supervisord_process.parent
+            if owner is not None and owner.status == Process.StatusChoices.RUNNING and owner.is_running:
+                time.sleep(interval)
+                continue
+
+            try:
+                supervisord = supervisord_process.proc
+            finally:
+                connections.close_all()
+            if supervisord is None:
+                mark_supervisord_exited()
+                return
+
+            try:
+                children = supervisord.children(recursive=True)
+                supervisord.terminate()
+                for child in children:
+                    try:
+                        child.terminate()
+                    except psutil.NoSuchProcess:
+                        pass
+                wait_psutil_and_kill_children(supervisord, children, timeout=5)
+                mark_supervisord_exited()
+            except psutil.NoSuchProcess:
+                mark_supervisord_exited()
+            except (BrokenPipeError, OSError, psutil.TimeoutExpired):
+                pass
+            return
+
+    def run_worker(
+        self,
+        supervisor: Supervisor,
+        worker: dict[str, str],
+        *,
+        services: list[dict[str, Any]] | None = None,
+        keep_running: Callable[[], bool] | None = None,
+        takeover_in_progress: Callable[[], bool] | None = None,
+        abort_marker: str = "",
+        prompt_prefix: str = "",
+        interrupt_prompt: Callable[[str, Callable[[], bool], Callable[[], None]], Literal["skip", "retry", "abort"] | None] | None = None,
+        force_exit_message: bytes = b"\n[!] Forcing aborted worker to exit now.\n",
+        interrupt_message: str = "Forwarding Ctrl+C to the active worker...",
+    ) -> int:
+        """Start one worker, forward its logs and terminal signals, and return its exit status."""
+        can_handle_sigint = threading.current_thread() is threading.main_thread()
+        name = worker["name"]
+        workers = [(service, False) for service in services or ()] + [(worker, False)]
+        log_path = Path(worker["stdout_logfile"])
+        if not log_path.is_absolute():
+            log_path = self.data_dir / log_path
+        log_handle = writable_log_path(log_path).open()
+        log_handle.seek(0, 2)
+        started_workers = self.sync_supervisord_workers(supervisor, workers, prune=False)
+        final_states = {"STOPPED", "EXITED", "FATAL", "UNKNOWN"}
+        abort_forwarded = False
+        pending_interrupts = 0
+        force_worker_process = None
+        initial_worker = started_workers.get(name)
+        if isinstance(initial_worker, dict) and initial_worker.get("pid"):
+            try:
+                force_worker_process = psutil.Process(initial_worker["pid"])
+            except psutil.NoSuchProcess:
+                pass
+        previous_sigint = signal.getsignal(signal.SIGINT)
+
+        def queue_interrupt(_signum, _frame) -> None:
+            nonlocal pending_interrupts
+            if abort_forwarded:
+                # The user already chose a full abort. A further Ctrl+C must
+                # bypass the grace period and any in-flight supervisor RPC.
+                # The cached psutil object checks PID identity; only this named
+                # worker and its descendants are killed. Supervisord may belong
+                # to a server, whose HTTP/daemon workers must survive and reclaim
+                # ownership after the command exits.
+                os.write(sys.stderr.fileno(), force_exit_message)
+                worker_process = force_worker_process
+                if worker_process is not None:
+                    try:
+                        if worker_process.is_running() and worker_process.status() != psutil.STATUS_ZOMBIE:
+                            descendants = worker_process.children(recursive=True)
+                            for child in reversed(descendants):
+                                try:
+                                    if child.is_running() and child.status() != psutil.STATUS_ZOMBIE:
+                                        child.kill()
+                                except psutil.Error:
+                                    pass
+                            worker_process.kill()
+                    except psutil.Error:
+                        pass
+                os._exit(130)
+            pending_interrupts += 1
+
+        # This is a transport shield, not a competing pause/abort policy. Raising
+        # KeyboardInterrupt inside an XML-RPC request leaves its reusable HTTP
+        # connection half-sent (CannotSendRequest on the next call). Queue terminal
+        # intent until a request boundary; the caller decides what each interrupt means.
+        # SIGTERM/SIGHUP keep the enclosing shutdown handlers, so takeover/parent
+        # loss still unwinds this owner. Restore SIGINT before returning to standby:
+        # Ctrl+C there must exit without signalling the replacement owner's work.
+        if can_handle_sigint:
+            signal.signal(signal.SIGINT, queue_interrupt)
+        try:
+            while True:
+                while pending_interrupts:
+                    pending_interrupts -= 1
+                    proc = get_worker(supervisor, name)
+                    if proc is None or proc.get("statename") != "RUNNING":
+                        raise KeyboardInterrupt
+                    try:
+                        force_worker_process = psutil.Process(proc["pid"])
+                    except psutil.NoSuchProcess:
+                        force_worker_process = None
+                    # Route by supervised name, never a cached PID that may have
+                    # been reused after takeover. Only this add's worker is targeted.
+                    supervisor.signalProcess(name, "SIGINT")
+                    if not interrupt_prompt:
+                        abort_forwarded = True
+                    logger.info(interrupt_message)
+                if keep_running is not None and not keep_running():
+                    try:
+                        proc = get_worker(supervisor, name)
+                        if proc is not None and proc.get("statename") not in final_states:
+                            supervisor.stopProcess(name, False)
+                    except Fault:
+                        pass
+                    return 1
+                while True:
+                    line = log_handle.readline()
+                    if not line:
+                        break
+                    if abort_marker and line.strip() == abort_marker:
+                        # A user abort is terminal for this command. A plain
+                        # worker exit (including 130/143) can instead be takeover:
+                        # in that case the command must stay available to reclaim later.
+                        # Do not infer intent from an exit code or kill a new
+                        # owner merely because the old worker stopped.
+                        abort_forwarded = True
+                        continue
+                    if interrupt_prompt and prompt_prefix and line.startswith(prompt_prefix):
+                        interrupted_worker = get_worker(supervisor, name)
+                        if interrupted_worker is None or interrupted_worker.get("statename") != "RUNNING":
+                            continue
+
+                        try:
+                            interrupted_process = psutil.Process(interrupted_worker["pid"])
+                        except psutil.NoSuchProcess:
+                            continue
+                        force_worker_process = interrupted_process
+
+                        def prompt_is_active() -> bool:
+                            # The reader temporarily restores immediate SIGINT so a
+                            # second Ctrl+C can choose abort. Do not make XML-RPC
+                            # requests under that handler: interrupting one corrupts
+                            # its HTTP connection. psutil retains process identity
+                            # (PID + start time), so takeover still withdraws a stale
+                            # prompt even if the PID is reused, without touching the
+                            # replacement owner or depending on a reusable socket.
+                            try:
+                                return interrupted_process.is_running() and interrupted_process.status() != psutil.STATUS_ZOMBIE
+                            except psutil.NoSuchProcess:
+                                return False
+
+                        def mark_abort_chosen() -> None:
+                            nonlocal abort_forwarded
+                            # The key reader calls this before restoring terminal
+                            # mode or returning to the XML-RPC transport. The next
+                            # Ctrl+C can force this worker even in that gap. The
+                            # synchronous prompt temporarily installs Python's
+                            # default SIGINT handler; restore our force handler
+                            # here, before its terminal/asyncio teardown can see
+                            # another signal. The prompt context's final restore
+                            # then installs the same handler idempotently.
+                            abort_forwarded = True
+                            if can_handle_sigint:
+                                signal.signal(signal.SIGINT, queue_interrupt)
+
+                        choice = interrupt_prompt(line.removeprefix(prompt_prefix), prompt_is_active, mark_abort_chosen)
+                        raise_if_shutdown_requested()
+                        if choice is None or not prompt_is_active():
+                            continue
+                        if choice == "abort":
+                            # The reader normally recorded this at the keypress;
+                            # retain the fallback for an inactive/closed prompt.
+                            mark_abort_chosen()
+                        supervisor.signalProcess(name, {"skip": "SIGUSR1", "retry": "SIGUSR2", "abort": "SIGINT"}[choice])
+                        if choice != "abort":
+                            abort_forwarded = False
+                        continue
+                    _write_worker_log(line)
+                proc = get_worker(supervisor, name, takeover_in_progress=takeover_in_progress)
+                if proc is None:
+                    return 1
+                if proc["statename"] in final_states:
+                    while True:
+                        line = log_handle.readline()
+                        if not line:
+                            break
+                        if abort_marker and line.strip() == abort_marker:
+                            abort_forwarded = True
+                            continue
+                        _write_worker_log(line)
+                    if abort_forwarded:
+                        raise KeyboardInterrupt
+                    if proc["statename"] in {"EXITED", "STOPPED"}:
+                        return int(proc.get("exitstatus") or 0)
+                    return 1
+                time.sleep(0.5)
+        finally:
+            if can_handle_sigint:
+                signal.signal(signal.SIGINT, previous_sigint)
+            log_handle.close()
+
+    def start_workers(
+        self,
+        worker_plan: Callable[[Supervisor], tuple[list[tuple[dict[str, Any], bool]], list[str]]],
+        *,
+        daemonize: bool = False,
+        keep_running: Callable[[], bool] | None = None,
+        should_stop_supervisord: Callable[[], bool] | None = None,
+        on_started: Callable[[], None] | None = None,
+        before_start: Callable[[], None] | None = None,
+        startup_operation: AbstractContextManager[None] = nullcontext(),
+    ):
+        """Synchronize the desired workers and follow their logs until shutdown or takeover."""
+        shutdown_state = None
+        tail_result = "stopped"
+        # A real takeover regression sent SIGTERM after a standby server resumed,
+        # while it was still syncing workers. Immediate exceptions can interrupt
+        # subprocess polling or waits during startup and cleanup, so keep the
+        # existing cooperative policy active for the whole foreground lifecycle.
+        # Daemon startup retains its existing signal policy.
+        with ExitStack() as shutdown_context:
+            if not daemonize:
+                shutdown_state = shutdown_context.enter_context(foreground_shutdown_signals(raise_on_first_signal=False))
+            try:
+                with startup_operation:
+                    if before_start:
+                        before_start()
+                    supervisor = self.get_or_create_supervisord_process(daemonize=daemonize)
+                    workers, log_files = worker_plan(supervisor)
+                    self.sync_supervisord_workers(supervisor, workers, prune=True)
+                    if on_started is not None:
+                        on_started()
+
+                if daemonize:
+                    return None
+
+                from django.db import connections
+
+                try:
+                    # Finish the current startup operation before honoring a
+                    # shutdown received during supervisor/worker synchronization.
+                    # The tail also checks intent between operations, including
+                    # while draining busy logs. Cleanup remains synchronous.
+                    raise_if_shutdown_requested()
+                    connections.close_all()
+                    # Tail worker logs while supervisord runs.
+                    logger.info("Tailing worker logs (Ctrl+C to stop)...")
+                    tail_result = tail_multiple_worker_logs(
+                        log_files=log_files,
+                        follow=True,
+                        data_dir=self.data_dir,
+                        proc=self._supervisord_proc,  # Stop tailing when supervisord exits
+                        keep_running=keep_running,
+                    )
+                except (KeyboardInterrupt, OSError):
+                    if shutdown_state is None or not shutdown_state.signal_name:
+                        logger.info("[🛑] Got CTRL+C, stopping gracefully...")
+                except SystemExit:
+                    pass
+                except BaseException as e:
+                    logger.exception("Got %s exception, stopping gracefully...", e.__class__.__name__)
+            finally:
+                if not daemonize:
+                    signal_shutdown_requested = bool(shutdown_state and shutdown_state.signal_name)
+                    stop_owned = signal_shutdown_requested or should_stop_supervisord is None or should_stop_supervisord()
+                    # The ownership callback can itself receive the first signal.
+                    signal_shutdown_requested = bool(shutdown_state and shutdown_state.signal_name)
+                    if stop_owned or signal_shutdown_requested:
+                        # A standby parent must never tear down the replacement
+                        # leader's services. Signals stop only our own Popen child,
+                        # even if leadership changed; they avoid DB exit writes.
+                        with foreground_shutdown_phase("owned supervisor cleanup", enabled=signal_shutdown_requested):
+                            self.stop_own_supervisord_process(record_exit=not signal_shutdown_requested)
+        # A signal can arrive during the final ownership/process-exit check. Do not
+        # send the outer server loop back into standby or restart after shutdown.
+        return "interrupted" if shutdown_state and shutdown_state.signal_name else tail_result
+
+
+class SupervisordConnectionCache:
+    """Reuse one XML-RPC proxy until it fails, avoiding hot-loop reconnects."""
+
+    def __init__(self, manager: Supervisord, *, quiet: bool = False):
+        self.manager = manager
+        self.quiet = quiet
+        self.supervisor = None
+
+    def clear(self) -> None:
+        self.supervisor = None
+
+    def get(self):
+        if self.supervisor is not None:
+            try:
+                self.supervisor.getPID()
+                return self.supervisor
+            except _SUPERVISORD_ERRORS:
+                self.supervisor = None
+
+        supervisor = self.manager.get_existing_supervisord_process(quiet=self.quiet)
+        if supervisor is None:
+            return None
+
+        self.supervisor = supervisor
+        return supervisor
+
+
+_PROC_ACCESS_EXCEPTIONS = (
+    psutil.NoSuchProcess,
+    psutil.AccessDenied,
+    psutil.ZombieProcess,
+    PermissionError,
+    SystemError,
+)
+_PROC_INFO_EXCEPTIONS = (IndexError, *_PROC_ACCESS_EXCEPTIONS)
+
+
+def _proc_cmdline(proc: psutil.Process) -> list[str]:
+    try:
+        return proc.cmdline()
+    except _PROC_ACCESS_EXCEPTIONS:
+        return []
+    except OSError as error:
+        # macOS may return zero bytes and no errno for a disappearing
+        # process during sysctl(KERN_PROCARGS2). It has no usable command.
+        if sys.platform == "darwin" and error.errno == 0:
+            return []
+        raise
+
+
+def _is_supervisord_process(proc: psutil.Process | None) -> bool:
+    if proc is None:
+        return False
+    cmdline = _proc_cmdline(proc)
+    return any(Path(part).name in ("supervisord", "supervisord.py") for part in cmdline)
+
+
+def _has_live_parent(proc: psutil.Process | None, parent_command: str) -> bool:
+    try:
+        parent = proc.parent() if proc else None
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return False
+    if parent is None or parent.pid <= 1:
+        return False
+    cmdline = _proc_cmdline(parent)
+    return any(parent_command in part for part in cmdline)
+
+
+def _terminate_process_tree(root: psutil.Process, *, timeout: float = 2.0) -> None:
+    try:
+        children = root.children(recursive=True)
+    except psutil.NoSuchProcess:
+        return
+    try:
+        root.terminate()
+    except psutil.NoSuchProcess:
+        return
+    for child in children:
+        try:
+            child.terminate()
+        except psutil.NoSuchProcess:
+            pass
+    _gone, alive = psutil.wait_procs([root, *children], timeout=timeout)
+    for proc in alive:
+        try:
+            proc.kill()
+        except psutil.NoSuchProcess:
+            pass
+    psutil.wait_procs(alive, timeout=timeout)
+
+
+def _service_listeners(host: str, port: int, process_name: str) -> list[psutil.Process]:
+    listeners = []
+    for proc in psutil.process_iter():
+        command = _proc_cmdline(proc)
+        if not command or Path(command[0]).name != process_name:
+            continue
+        try:
+            connections = proc.net_connections(kind="tcp")
+        except _PROC_ACCESS_EXCEPTIONS:
+            continue
+        for conn in connections:
+            if conn.status != psutil.CONN_LISTEN or not conn.laddr or conn.laddr.port != port:
+                continue
+            addr = str(conn.laddr.ip)
+            if host in {"0.0.0.0", "::", addr} or addr in {"0.0.0.0", "::"}:
+                listeners.append(proc)
+                break
+    return listeners
+
+
+def stop_stale_service_processes(worker, *, supervisor_pid: int | None, parent_command: str) -> None:
+    service = worker.get("service", {})
+    process_name = service.get("process_name")
+    identity = service.get("identity", ())
+    if not process_name:
+        return
+    host, port = service.get("bind") or (None, None)
+    stale = []
+    # Fetch attributes inside the per-process guard. Eager process_iter
+    # can abort the entire scan if a process exits during KERN_PROCARGS2.
+    for proc in psutil.process_iter():
+        try:
+            if not identity or proc.pid == os.getpid():
+                continue
+            cmdline = _proc_cmdline(proc)
+            if not cmdline or Path(cmdline[0]).name != process_name or not all(part in cmdline for part in identity):
+                continue
+            if proc.ppid() != supervisor_pid:
+                stale.append(proc)
+        except _PROC_INFO_EXCEPTIONS:
+            continue
+
+    if host is not None and port is not None:
+        for proc in _service_listeners(host, port, process_name):
+            try:
+                proc_ppid = proc.ppid()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+            if proc.pid == os.getpid() or proc_ppid == supervisor_pid:
+                continue
+            try:
+                supervisor = proc.parent()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                supervisor = None
+            if supervisor is not None and _is_supervisord_process(supervisor) and not _has_live_parent(supervisor, parent_command):
+                stale.append(supervisor)
+            elif proc_ppid <= 1:
+                stale.append(proc)
+
+    if not stale:
+        return
+    target = f"{host}:{port}" if host and port else ", ".join(identity)
+    logger.info(f"[*] Taking over stale {service['label']} service(s) using {target}...")
+    for proc in {proc.pid: proc for proc in stale}.values():
+        _terminate_process_tree(proc)

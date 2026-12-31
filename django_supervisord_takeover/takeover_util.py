@@ -31,6 +31,7 @@ class Takeover:
     supervisord: Supervisord
     priorities: tuple[Q, ...]
     interval: float = 2.0
+    on_standby: Callable[[object | None], None] | None = None
 
     def current_command(self, process_type: str, *, url: str | None = None, worker_type: str | None = None):
         """Record the current process under the given command type so other commands can identify it."""
@@ -89,10 +90,13 @@ class Takeover:
             if not announced:
                 owner = self.owner()
                 previous_owner_pid = owner.pid if owner else "unknown"
-                logger.info(
-                    "A newer process took over (pid=%s). Work will resume here if that process exits and work still remains.",
-                    previous_owner_pid,
-                )
+                if self.on_standby:
+                    self.on_standby(owner)
+                else:
+                    logger.info(
+                        "A newer process took over (pid=%s). Work will resume here if that process exits and work still remains.",
+                        previous_owner_pid,
+                    )
                 announced = True
             time.sleep(self.interval)
         command.modified_at = timezone.now()
@@ -143,6 +147,7 @@ class RunnerGate:
     active_worker_type: str = "worker_runner"
     waiting_worker_type: str = "runner_waiting"
     graceful_timeout: float = 5.0
+    on_overlap: Callable[[], None] | None = None
     foreign_machine_exists: Callable[[], bool] | None = None
 
     def live_runner_processes(self):
@@ -167,7 +172,10 @@ class RunnerGate:
             if process.is_running:
                 live.append(process)
         if foreign_machine_exists or foreign_namespace_ids:
-            logger.warning("Multiple runners share a working directory across machines or PID namespaces.")
+            if self.on_overlap:
+                self.on_overlap()
+            else:
+                logger.warning("Multiple runners share a working directory across machines or PID namespaces.")
         if foreign_namespace_ids:
             now = timezone.now()
             Process.objects.filter(id__in=foreign_namespace_ids, status=Process.StatusChoices.RUNNING).update(
