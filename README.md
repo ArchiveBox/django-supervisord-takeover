@@ -178,7 +178,7 @@ Use `on_standby` to report which command is active while yours waits.
 
 Record the current process under the given command type so other commands can identify it.
 
-`current_command(process_type, *, url=None, worker_type=None)`
+`current_command(process_type, *, worker_type=None, **fields)`
 
 #### `Takeover.owner`
 

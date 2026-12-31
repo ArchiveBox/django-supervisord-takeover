@@ -33,15 +33,15 @@ class Takeover:
     interval: float = 2.0
     on_standby: Callable[[object | None], None] | None = None
 
-    def current_command(self, process_type: str, *, url: str | None = None, worker_type: str | None = None):
+    def current_command(self, process_type: str, *, worker_type: str | None = None, **fields: object):
         """Record the current process under the given command type so other commands can identify it."""
         proc = self.supervisord.process_model.current()
         proc.mark_running(
             process_type=process_type,
             pwd=str(self.supervisord.data_dir),
-            url=url,
             timeout=self.supervisord.process_timeout,
             **({"worker_type": worker_type} if worker_type is not None else {}),
+            **fields,
         )
         return proc
 
