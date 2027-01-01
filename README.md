@@ -2,12 +2,13 @@
 ![Django 5.2+](https://img.shields.io/badge/Django-5.2%2B-0C4B33?logo=django&logoColor=white)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-306998?logo=python&logoColor=white)
 
-**django-supervisord-takeover** runs background processes from Django management commands. [Supervisor](https://supervisord.org/) starts and stops the workers. Your Django app decides which command is in charge when several commands use the same data directory.
+**django-supervisord-takeover** lets Django commands share background workers managed by [Supervisor](https://supervisord.org/).
 
-- **Share long-running services.** A web server and an update command can connect to the same Supervisor. Starting an existing worker returns its current process.
-- **Hand over control.** Give the web server priority while it is running. Let the waiting command resume when the server exits or finish if another process already completed the work.
-- **Run a single command.** Follow its output in the terminal, forward Ctrl+C to the worker and read its exit status.
-- **Follow several logs together.** Keep reading when a log rotates. Show worker status, uptime and recent output in your own Django views.
+- Reuse running services across commands.
+- Set priorities for commands that need the same workers.
+- Start and stop workers from the terminal.
+- Follow several logs together.
+- View worker status, uptime and recent output in Django.
 
 ![Start Supervisor and a local HTTP worker from Django](https://raw.githubusercontent.com/ArchiveBox/django-supervisord-takeover/main/docs/images/supervisord.png)
 
@@ -29,7 +30,7 @@
    uv run python manage.py migrate
    ```
 
-3. **`uv run python manage.py shell`** · serve your `public/` directory at `http://127.0.0.1:8000/`
+3. **`uv run python manage.py shell`** · serve the `public/` directory at `http://127.0.0.1:8000/`
 
    ```python
    import shlex
@@ -68,7 +69,7 @@
    stop_worker(supervisor, "http")
    ```
 
-   When the session ends, `manager.stop_own_supervisord_process()` shuts down the Supervisor instance it started.
+   `manager.stop_own_supervisord_process()` stops the Supervisor instance started by this command.
 
 ![Check the HTTP response and worker status, then stop the worker and Supervisor](https://raw.githubusercontent.com/ArchiveBox/django-supervisord-takeover/main/docs/images/workers.png)
 
@@ -110,7 +111,7 @@ with foreground_shutdown_signals(), foreground_parent_watchdog():
 
 [`from django_supervisord_takeover.supervisord_util import tail_multiple_worker_logs`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/supervisord_util.py#L276)
 
-Follow new lines from several logs in one terminal. If a worker rotates its log, the reader switches to the replacement file.
+Follow multiple worker logs in one terminal across log rotations.
 
 ```python
 from django_supervisord_takeover.supervisord_util import tail_multiple_worker_logs
@@ -124,7 +125,7 @@ For a status page, [`SupervisordWorkers`](https://github.com/ArchiveBox/django-s
 
 [`from django_supervisord_takeover.supervisord_util import Supervisord`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/supervisord_util.py#L396)
 
-Create one manager per data directory when your command starts. It tracks the Supervisor child it launches and
+Create one manager per data directory when a command starts. It tracks the Supervisor child it launches and
 the worker definitions last supplied to [`sync_supervisord_workers()`](#supervisordsync_supervisord_workers). Shutdown uses those definitions to decide
 how long workers have to exit.
 
@@ -172,7 +173,7 @@ command = takeover.current_command(Process.TypeChoices.CLI, worker_type="update"
 takeover.standby(command)
 ```
 
-Use `on_standby` to report which command is active while yours waits.
+Use `on_standby` to report which command is active while the other waits.
 
 #### `Takeover.current_command`
 
