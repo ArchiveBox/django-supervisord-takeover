@@ -87,7 +87,7 @@
 - Use `raise_on_first_signal=False` for a loop that checks the shutdown state between batches.
 - The context manager restores the previous signal handlers when the command exits.
 
-```python
+```text
 foreground_shutdown_signals(
     handled_signals=(signal.SIGHUP, signal.SIGINT, signal.SIGTERM), *,
     first_signal_message='\n[🛑] Got {signal_name}, stopping gracefully...\n',
@@ -115,7 +115,7 @@ with foreground_shutdown_signals(), foreground_parent_watchdog():
     exit_code = manager.run_worker(supervisor, check)
 ```
 
-```python
+```text
 foreground_parent_watchdog(
     *, enabled=True, check_interval=2.0, shutdown_signal=signal.SIGTERM,
 )
@@ -135,7 +135,7 @@ tail_multiple_worker_logs(["logs/http.log", "logs/import.log"], data_dir=root)
 
 For a status page, [`SupervisordWorkers`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/tests/test_supervisord.py) combines Supervisor’s live data with Django process records. `workers()` lists processes and `worker(name, max_bytes=...)` includes the configuration and recent logs.
 
-```python
+```text
 tail_multiple_worker_logs(
     log_files, follow=True, proc=None, keep_running=None, *, data_dir,
 )
@@ -154,7 +154,7 @@ how long workers have to exit.
   configuration to follow output from the current run.
 - `start_workers(worker_plan)` starts a group of services and follows their logs until shutdown or takeover.
 
-```python
+```text
 Supervisord(
     *, data_dir, runtime_dir, logs_dir, machine_model, process_model,
     process_timeout, supervisor_type='supervisord', user=0,
@@ -198,7 +198,7 @@ Start a worker under Supervisor with the supplied process settings.
 
 Start one worker, forward its logs and terminal signals, and return its exit status.
 
-```python
+```text
 run_worker(
     supervisor, worker, *, services=None, keep_running=None,
     takeover_in_progress=None, abort_marker='', prompt_prefix='',
@@ -212,7 +212,7 @@ run_worker(
 
 Synchronize the desired workers and follow their logs until shutdown or takeover.
 
-```python
+```text
 start_workers(
     worker_plan, *, daemonize=False, keep_running=None,
     should_stop_supervisord=None, on_started=None, before_start=None,
@@ -303,7 +303,7 @@ if gate.enter_single_runner_gate(command):
     manager.start_worker(supervisor, worker)
 ```
 
-```python
+```text
 RunnerGate(
     *, supervisord, process_type, active_worker_type, waiting_worker_type,
     graceful_timeout=5.0, on_overlap=None, foreign_machine_exists=None,
@@ -322,7 +322,7 @@ Return the runners that can be verified on this machine.
 
 Pass the connection and queryset as callables so unauthorized requests never read process data.
 
-```python
+```text
 SupervisordWorkers(
     *, supervisor, config_file, processes, command, logs, parse_date,
     manager='supervisord', manager_log='logs/supervisord.log',
