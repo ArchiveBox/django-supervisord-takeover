@@ -1,0 +1,49 @@
+.github/workflows/tests.yml
+  s_f7f091a1158b0b::t_db210a54f5d8e5 13-19
+django_supervisord_takeover/shutdown_util.py
+  s_f7f091a1158b0b::t_f01a8c257d784f 181-183,244-259
+django_supervisord_takeover/takeover_util.py
+  s_f7f091a1158b0b::t_f01a8c257d784f 29-45,157-170
+  s_f7f091a1158b0b::t_09d3e8a75e2c8b 87,124,182
+README.md
+  s_557010352b5004::t_3372131c17d841 80,126,146
+  s_557010352b5004::t_53fa1f939fd04b 281,289
+  s_f7f091a1158b0b::t_2c305eec69e753 90-97,100,118-123,138-142,153-154,157-171,191-222,230-231,247-248,261-266,273-278,291,305-331
+  s_557010352b5004::t_9b5e33a76ba890 143
+django_supervisord_takeover/supervisord_util.py
+  s_f7f091a1158b0b::t_09d3e8a75e2c8b 597,1089
+  s_2cf435ee058639::t_f3cb6722c887b2 173,1412
+  s_f7f091a1158b0b::t_f01a8c257d784f 278-287,407,410-414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5578c69be86de4d3a80419966baee64615d41a5c",
+  "prompts": {},
+  "sessions": {
+    "s_2cf435ee058639": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6a5-5896-7562-9855-cdcf73958cae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_f7f091a1158b0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfe8-e04a-7a70-9c00-d88fe4c07914",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
