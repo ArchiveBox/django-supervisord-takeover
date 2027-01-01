@@ -26,6 +26,23 @@ logger = logging.getLogger(__name__)
 class Takeover:
     """Create this when a foreground command starts. Call `current_command()` to record the process. Other commands
     read these records to choose an owner. The newest live process matching the first applicable priority wins.
+
+    Use Django `Q` expressions in priority order. Here an active HTTP worker has priority over an update command
+    on the same machine and in the same directory.
+
+    ```python
+    from django.db.models import Q
+    from django_supervisord_takeover.takeover_util import Takeover
+
+    takeover = Takeover(
+        supervisord=manager,
+        priorities=(Q(worker_type="http"), Q(worker_type="update")),
+    )
+    command = takeover.current_command(Process.TypeChoices.CLI, worker_type="update")
+    takeover.standby(command)
+    ```
+
+    Use `on_standby` to report which command is active while the other waits.
     """
 
     supervisord: Supervisord
@@ -67,7 +84,7 @@ class Takeover:
         return None
 
     def owns(self, command) -> bool:
-        # Check whether this command currently has priority over other local commands.
+        """Check whether this command currently has priority over other local commands."""
         owner = self.owner()
         return bool(owner and owner.id == command.id)
 
@@ -104,7 +121,7 @@ class Takeover:
         return {"resumed": announced, "previous_owner_pid": previous_owner_pid, "work_completed": False}
 
     def wait_for_foreground_update(self, *, process_type: str, worker_type: str, timeout: float) -> None:
-        # Wait for a foreground update to release its services. Raise `RuntimeError` if it exceeds the timeout in seconds.
+        """Wait for a foreground update to release its services. Raise `RuntimeError` if it exceeds the timeout in seconds."""
         Process = self.supervisord.process_model
         active = Process.objects.filter(
             machine=self.supervisord.machine_model.current(),
@@ -137,9 +154,20 @@ def foreground_update(command, worker_type: str):
 
 @dataclass(kw_only=True)
 class RunnerGate:
-    """Call `enter_single_runner_gate()` before starting work. It records the waiting runner, then tries to mark it
-    active. A database constraint on your process model prevents two active runners on the same machine and
-    directory.
+    """Use one active runner per machine and data directory. The process model’s database constraint decides which waiting command can start. [Example with Django process records](tests/test_takeover_util.py)
+
+    ```python
+    from django_supervisord_takeover.takeover_util import RunnerGate
+
+    gate = RunnerGate(
+        supervisord=manager,
+        process_type=Process.TypeChoices.WORKER,
+        active_worker_type="active",
+        waiting_worker_type="waiting",
+    )
+    if gate.enter_single_runner_gate(command):
+        manager.start_worker(supervisor, worker)
+    ```
     """
 
     supervisord: Supervisord
@@ -151,7 +179,7 @@ class RunnerGate:
     foreign_machine_exists: Callable[[], bool] | None = None
 
     def live_runner_processes(self):
-        # Return the runners that can be verified on this machine.
+        """Return the runners that can be verified on this machine."""
         Process = self.supervisord.process_model
         machine = self.supervisord.machine_model.current()
         Process.cleanup_stale_running(machine=machine)

@@ -77,7 +77,7 @@
 
 ## API Reference
 
-[`foreground_shutdown_signals`](#foreground_shutdown_signals) · [`foreground_parent_watchdog`](#foreground_parent_watchdog) · [`tail_multiple_worker_logs`](#tail_multiple_worker_logs) · [`Supervisord`](#supervisord) · [`Takeover`](#takeover) · [`foreground_update`](#foreground_update) · [`RunnerGate`](#runnergate)
+[`foreground_shutdown_signals`](#foreground_shutdown_signals) · [`foreground_parent_watchdog`](#foreground_parent_watchdog) · [`tail_multiple_worker_logs`](#tail_multiple_worker_logs) · [`Supervisord`](#supervisord) · [`Takeover`](#takeover) · [`foreground_update`](#foreground_update) · [`RunnerGate`](#runnergate) · [`SupervisordWorkers`](#supervisordworkers)
 
 ### `foreground_shutdown_signals`
 
@@ -87,9 +87,17 @@
 - Use `raise_on_first_signal=False` for a loop that checks the shutdown state between batches.
 - The context manager restores the previous signal handlers when the command exits.
 
+```python
+foreground_shutdown_signals(
+    handled_signals=(signal.SIGHUP, signal.SIGINT, signal.SIGTERM), *,
+    first_signal_message='\n[🛑] Got {signal_name}, stopping gracefully...\n',
+    on_signal=None, interrupt_handlers=None, raise_on_first_signal=True,
+)
+```
+
 ### `foreground_parent_watchdog`
 
-[`from django_supervisord_takeover.shutdown_util import foreground_parent_watchdog`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/shutdown_util.py#L237)
+[`from django_supervisord_takeover.shutdown_util import foreground_parent_watchdog`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/shutdown_util.py#L238)
 
 Watch the process that launched a foreground command and request shutdown if that parent exits.
 
@@ -107,9 +115,15 @@ with foreground_shutdown_signals(), foreground_parent_watchdog():
     exit_code = manager.run_worker(supervisor, check)
 ```
 
+```python
+foreground_parent_watchdog(
+    *, enabled=True, check_interval=2.0, shutdown_signal=signal.SIGTERM,
+)
+```
+
 ### `tail_multiple_worker_logs`
 
-[`from django_supervisord_takeover.supervisord_util import tail_multiple_worker_logs`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/supervisord_util.py#L276)
+[`from django_supervisord_takeover.supervisord_util import tail_multiple_worker_logs`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/supervisord_util.py#L277)
 
 Follow multiple worker logs in one terminal across log rotations.
 
@@ -121,17 +135,39 @@ tail_multiple_worker_logs(["logs/http.log", "logs/import.log"], data_dir=root)
 
 For a status page, [`SupervisordWorkers`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/tests/test_supervisord.py) combines Supervisor’s live data with Django process records. `workers()` lists processes and `worker(name, max_bytes=...)` includes the configuration and recent logs.
 
+```python
+tail_multiple_worker_logs(
+    log_files, follow=True, proc=None, keep_running=None, *, data_dir,
+)
+```
+
 ### `Supervisord`
 
-[`from django_supervisord_takeover.supervisord_util import Supervisord`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/supervisord_util.py#L396)
+[`from django_supervisord_takeover.supervisord_util import Supervisord`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/supervisord_util.py#L406)
 
 Create one manager per data directory when a command starts. It tracks the Supervisor child it launches and
 the worker definitions last supplied to [`sync_supervisord_workers()`](#supervisordsync_supervisord_workers). Shutdown uses those definitions to decide
 how long workers have to exit.
 
 - `start_worker(supervisor, worker, lazy=True)` registers a worker for later use.
-- `run_worker(supervisor, worker)` runs a foreground command. Set `stdout_logfile` in its worker configuration to follow output from the current run.
+- `run_worker(supervisor, worker)` runs a foreground command. Set `stdout_logfile` in its worker
+  configuration to follow output from the current run.
 - `start_workers(worker_plan)` starts a group of services and follows their logs until shutdown or takeover.
+
+```python
+Supervisord(
+    *, data_dir, runtime_dir, logs_dir, machine_model, process_model,
+    process_timeout, supervisor_type='supervisord', user=0,
+    daemon_child=False, environment=dict(), worker_log_base_dir_env=None,
+    stop_stale_service_processes=None,
+)
+```
+
+#### `Supervisord.create_worker_config`
+
+Write the Supervisor configuration for one worker process.
+
+`create_worker_config(daemon)`
 
 #### `Supervisord.sync_supervisord_workers`
 
@@ -152,6 +188,38 @@ Connect to the Supervisor process for this directory, starting it if necessary.
 
 `get_or_create_supervisord_process(daemonize=False)`
 
+#### `Supervisord.start_worker`
+
+Start a worker under Supervisor with the supplied process settings.
+
+`start_worker(supervisor, daemon, lazy=False)`
+
+#### `Supervisord.run_worker`
+
+Start one worker, forward its logs and terminal signals, and return its exit status.
+
+```python
+run_worker(
+    supervisor, worker, *, services=None, keep_running=None,
+    takeover_in_progress=None, abort_marker='', prompt_prefix='',
+    interrupt_prompt=None,
+    force_exit_message=b'\n[!] Forcing aborted worker to exit now.\n',
+    interrupt_message='Forwarding Ctrl+C to the active worker...',
+)
+```
+
+#### `Supervisord.start_workers`
+
+Synchronize the desired workers and follow their logs until shutdown or takeover.
+
+```python
+start_workers(
+    worker_plan, *, daemonize=False, keep_running=None,
+    should_stop_supervisord=None, on_started=None, before_start=None,
+    startup_operation=nullcontext(),
+)
+```
+
 ### `Takeover`
 
 [`from django_supervisord_takeover.takeover_util import Takeover`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/takeover_util.py#L26)
@@ -159,7 +227,8 @@ Connect to the Supervisor process for this directory, starting it if necessary.
 Create this when a foreground command starts. Call [`current_command()`](#takeovercurrent_command) to record the process. Other commands
 read these records to choose an owner. The newest live process matching the first applicable priority wins.
 
-Use Django `Q` expressions in priority order. Here an active HTTP worker has priority over an update command on the same machine and in the same directory.
+Use Django `Q` expressions in priority order. Here an active HTTP worker has priority over an update command
+on the same machine and in the same directory.
 
 ```python
 from django.db.models import Q
@@ -175,6 +244,8 @@ takeover.standby(command)
 
 Use `on_standby` to report which command is active while the other waits.
 
+`Takeover(*, supervisord, priorities, interval=2.0, on_standby=None)`
+
 #### `Takeover.current_command`
 
 Record the current process under the given command type so other commands can identify it.
@@ -187,15 +258,27 @@ Return the local process with the highest priority, optionally excluding one pro
 
 `owner(*, exclude_id=None)`
 
+#### `Takeover.owns`
+
+Check whether this command currently has priority over other local commands.
+
+`owns(command) -> bool`
+
 #### `Takeover.standby`
 
 Wait for the command to regain priority and become ready, or return early if another process finished its work.
 
 `standby(command, *, work_is_complete=None, ready=None)`
 
+#### `Takeover.wait_for_foreground_update`
+
+Wait for a foreground update to release its services. Raise `RuntimeError` if it exceeds the timeout in seconds.
+
+`wait_for_foreground_update(*, process_type, worker_type, timeout)`
+
 ### `foreground_update`
 
-[`from django_supervisord_takeover.takeover_util import foreground_update`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/takeover_util.py#L125)
+[`from django_supervisord_takeover.takeover_util import foreground_update`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/takeover_util.py#L142)
 
 Temporarily mark a command as updating services so a new owner can wait for the update to finish.
 
@@ -203,9 +286,9 @@ Temporarily mark a command as updating services so a new owner can wait for the 
 
 ### `RunnerGate`
 
-[`from django_supervisord_takeover.takeover_util import RunnerGate`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/takeover_util.py#L139)
+[`from django_supervisord_takeover.takeover_util import RunnerGate`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/takeover_util.py#L156)
 
-Use one active runner per machine and data directory. The process model’s database constraint decides which waiting command can start. [Example with Django process records](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/tests/test_takeover_util.py#L81)
+Use one active runner per machine and data directory. The process model’s database constraint decides which waiting command can start. [Example with Django process records](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/tests/test_takeover_util.py)
 
 ```python
 from django_supervisord_takeover.takeover_util import RunnerGate
@@ -218,4 +301,31 @@ gate = RunnerGate(
 )
 if gate.enter_single_runner_gate(command):
     manager.start_worker(supervisor, worker)
+```
+
+```python
+RunnerGate(
+    *, supervisord, process_type, active_worker_type, waiting_worker_type,
+    graceful_timeout=5.0, on_overlap=None, foreign_machine_exists=None,
+)
+```
+
+#### `RunnerGate.live_runner_processes`
+
+Return the runners that can be verified on this machine.
+
+`live_runner_processes()`
+
+### `SupervisordWorkers`
+
+[`from django_supervisord_takeover.workers import SupervisordWorkers`](https://github.com/ArchiveBox/django-supervisord-takeover/blob/main/django_supervisord_takeover/workers.py#L34)
+
+Pass the connection and queryset as callables so unauthorized requests never read process data.
+
+```python
+SupervisordWorkers(
+    *, supervisor, config_file, processes, command, logs, parse_date,
+    manager='supervisord', manager_log='logs/supervisord.log',
+    startup_marker="RPC interface 'supervisor' initialized",
+)
 ```

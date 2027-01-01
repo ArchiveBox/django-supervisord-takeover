@@ -178,8 +178,9 @@ def foreground_shutdown_signals(
     interrupt_handlers: dict[signal.Signals, Callable[[], None]] | None = None,
     raise_on_first_signal: bool = True,
 ) -> Generator[ShutdownSignalState]:
-    """Use this context manager around a foreground command to handle shutdown signals and restore the previous
-    handlers on exit.
+    """- The first shutdown signal gives a foreground command time to finish its work. A second signal exits immediately.
+    - Use `raise_on_first_signal=False` for a loop that checks the shutdown state between batches.
+    - The context manager restores the previous signal handlers when the command exits.
     """
 
     global _active_shutdown_state
@@ -240,7 +241,22 @@ def foreground_parent_watchdog(
     check_interval: float = 2.0,
     shutdown_signal: signal.Signals = signal.SIGTERM,
 ) -> Generator[None]:
-    """Watch the process that launched a foreground command and request shutdown if that parent exits."""
+    """Watch the process that launched a foreground command and request shutdown if that parent exits.
+
+    ```python
+    from django_supervisord_takeover.shutdown_util import foreground_parent_watchdog, foreground_shutdown_signals
+
+    check = {
+        "name": "check",
+        "command": shlex.join([sys.executable, "manage.py", "check"]),
+        "stdout_logfile": "logs/check.log",
+        "autostart": "false",
+        "autorestart": "false",
+    }
+    with foreground_shutdown_signals(), foreground_parent_watchdog():
+        exit_code = manager.run_worker(supervisor, check)
+    ```
+    """
 
     original_ppid = os.getppid()
     if not enabled or original_ppid <= 1:

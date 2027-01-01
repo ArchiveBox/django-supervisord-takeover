@@ -170,6 +170,7 @@ def worker_environment_value(daemon: dict[str, str], key: str) -> str | None:
     return None
 
 
+# api: ignore
 class SupervisorInfo(Protocol):
     """Only read access is required to display process and log data."""
 
@@ -274,7 +275,16 @@ def stop_worker(supervisor, daemon_name):
 
 
 def tail_multiple_worker_logs(log_files: list[str], follow=True, proc=None, keep_running=None, *, data_dir: Path):
-    """Read several worker logs together. Set `follow=False` to stop at the current end of the files."""
+    """Follow multiple worker logs in one terminal across log rotations.
+
+    ```python
+    from django_supervisord_takeover.supervisord_util import tail_multiple_worker_logs
+
+    tail_multiple_worker_logs(["logs/http.log", "logs/import.log"], data_dir=root)
+    ```
+
+    For a status page, [`SupervisordWorkers`](tests/test_supervisord.py) combines Supervisor’s live data with Django process records. `workers()` lists processes and `worker(name, max_bytes=...)` includes the configuration and recent logs.
+    """
     import re
 
     file_handles = []
@@ -394,9 +404,14 @@ def is_postgres_disconnect(error: BaseException | None) -> bool:
 
 @dataclass(kw_only=True)
 class Supervisord:
-    """Create one manager per data directory when your command starts. It tracks the Supervisor child it launches and
+    """Create one manager per data directory when a command starts. It tracks the Supervisor child it launches and
     the worker definitions last supplied to `sync_supervisord_workers()`. Shutdown uses those definitions to decide
     how long workers have to exit.
+
+    - `start_worker(supervisor, worker, lazy=True)` registers a worker for later use.
+    - `run_worker(supervisor, worker)` runs a foreground command. Set `stdout_logfile` in its worker
+      configuration to follow output from the current run.
+    - `start_workers(worker_plan)` starts a group of services and follows their logs until shutdown or takeover.
     """
 
     data_dir: Path
@@ -579,7 +594,7 @@ class Supervisord:
         return Path(data_dir) if data_dir else self.data_dir
 
     def create_worker_config(self, daemon):
-        # Write the Supervisor configuration for one worker process.
+        """Write the Supervisor configuration for one worker process."""
         SOCK_FILE = self.get_sock_file()
         WORKERS_DIR = SOCK_FILE.parent / WORKERS_DIR_NAME
         log_base_dir = self._worker_log_base_dir(daemon)
@@ -1071,7 +1086,7 @@ class Supervisord:
         return supervisor
 
     def start_worker(self, supervisor, daemon, lazy=False):
-        # Start a worker under Supervisor with the supplied process settings.
+        """Start a worker under Supervisor with the supplied process settings."""
         existing = get_worker(supervisor, daemon["name"])
         if isinstance(existing, dict) and existing.get("statename") in ("STARTING", "RUNNING"):
             return existing
@@ -1394,6 +1409,7 @@ class Supervisord:
         return "interrupted" if shutdown_state and shutdown_state.signal_name else tail_result
 
 
+# api: ignore
 class SupervisordConnectionCache:
     """Reuse one XML-RPC proxy until it fails, avoiding hot-loop reconnects."""
 
