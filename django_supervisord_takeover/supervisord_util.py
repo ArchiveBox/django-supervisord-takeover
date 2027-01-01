@@ -170,7 +170,6 @@ def worker_environment_value(daemon: dict[str, str], key: str) -> str | None:
     return None
 
 
-# api: ignore
 class SupervisorInfo(Protocol):
     """Only read access is required to display process and log data."""
 
@@ -1409,7 +1408,6 @@ class Supervisord:
         return "interrupted" if shutdown_state and shutdown_state.signal_name else tail_result
 
 
-# api: ignore
 class SupervisordConnectionCache:
     """Reuse one XML-RPC proxy until it fails, avoiding hot-loop reconnects."""
 
